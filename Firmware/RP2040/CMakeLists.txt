@@ -451,7 +451,14 @@ endif()
 
 # Optional OLED for the original RP2040 Zero + ESP32 wireless hybrid.
 # The display uses I2C0 GP28/29; ESP32 remains on I2C1 GP18/19.
+option(OGXM_LILYGO_T3_ZERO "Original LilyGO T3 + RP2040 Zero (GP6/7 I2C, ESP32-owned OLED)" OFF)
 option(OGXM_HYBRID_OLED "Enable 1.3 inch SH1106 OLED and two-button wireless menu" OFF)
+if(OGXM_LILYGO_T3_ZERO)
+    if(NOT OGXM_BOARD STREQUAL "ESP32_BLUEPAD32_I2C" OR OGXM_HYBRID_OLED)
+        message(FATAL_ERROR "LilyGO target requires ESP32_BLUEPAD32_I2C and RP2040 OLED OFF")
+    endif()
+    add_compile_definitions(CONFIG_OGXM_LILYGO_T3_ZERO=1)
+endif()
 if(OGXM_HYBRID_OLED)
     if(NOT OGXM_BOARD STREQUAL "ESP32_BLUEPAD32_I2C")
         message(FATAL_ERROR "OGXM_HYBRID_OLED only supports the ESP32_BLUEPAD32_I2C RP2040 Zero hybrid")
