@@ -83,8 +83,15 @@
 
 #elif defined(CONFIG_OGXM_BOARD_ESP32_BLUEPAD32_I2C)
     #define OGXM_BOARD          ESP32_BLUEPAD32_I2C
-    #define I2C_SDA_PIN         18
-    #define I2C_SCL_PIN         19
+    #if defined(CONFIG_OGXM_LILYGO_T3_ZERO)
+        // Original hand-wired LilyGO T3 + RP2040 Zero prototype.
+        // LilyGO GPIO21 SDA -> GP6, GPIO22 SCL -> GP7; GP8 -> ESP32 EN.
+        #define I2C_SDA_PIN     6
+        #define I2C_SCL_PIN     7
+    #else
+        #define I2C_SDA_PIN     18
+        #define I2C_SCL_PIN     19
+    #endif
     #define UART0_TX_PIN        16
     #define UART0_RX_PIN        17
     #define MODE_SEL_PIN        21
