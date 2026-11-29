@@ -146,6 +146,7 @@ static void poll_wireless_mode_keys() {
     // Compare actual elapsed milliseconds rather than relying on task alarms.
     static hybrid_oled::hotkeys::Hold held;
     const Gamepad::PadIn pad = _gamepads[0].peek_latest_pad_in();
+    hybrid_oled::note_wireless_buttons(pad.buttons, pad.dpad);
     const uint8_t new_mode = held.update(pad.buttons, pad.dpad,
                                         board_api::ms_since_boot());
     if (!new_mode) return;
