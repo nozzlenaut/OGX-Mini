@@ -11,6 +11,7 @@
 #include <pico/stdlib.h>
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 
 namespace hybrid_oled {
 namespace {
@@ -21,6 +22,8 @@ std::atomic<uint32_t> last_packet_ms{0};
 MenuLogic menu;
 OledSH1106 oled;
 bool active=false, started_webapp=false, redraw=true, last_link=false;
+uint16_t live_buttons=0;
+uint8_t live_dpad=0;
 uint32_t last_frame=0, notice_until=0, last_page_send=0;
 const char* notice_text=nullptr;
 
@@ -53,7 +56,13 @@ void draw(bool link,uint32_t now) {
     oled.clear();
     oled.text(0,0,"OGX MINI WIRELESS");
     oled.text(0,10,link?"ESP32 I2C: DATA":"ESP32 I2C: WAIT");
-    oled.text(0,20,menu.changed()?"OUTPUT NOT SAVED":"OUTPUT SAVED");
+    char keys[32];
+    std::snprintf(keys, sizeof(keys), "S:%u L:%u R:%u D:%02X",
+        (live_buttons & 0x0080u) ? 1u : 0u,
+        (live_buttons & 0x0100u) ? 1u : 0u,
+        (live_buttons & 0x0200u) ? 1u : 0u,
+        static_cast<unsigned>(live_dpad));
+    oled.text(0,20,keys);
     oled.line(31);
     if(menu.page()==Page::Output) {
         oled.text(0,36,"SELECT OUTPUT");
@@ -73,6 +82,11 @@ void draw(bool link,uint32_t now) {
 
 void note_esp_packet() {
     last_packet_ms.store(time_us_32()/1000, std::memory_order_relaxed);
+}
+void note_wireless_buttons(uint16_t buttons, uint8_t dpad) {
+    if(live_buttons!=buttons || live_dpad!=dpad) {
+        live_buttons=buttons; live_dpad=dpad; redraw=true;
+    }
 }
 void initialize(DeviceDriverType mode) {
     uint8_t saved=static_cast<uint8_t>(mode);
