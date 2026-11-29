@@ -20,6 +20,7 @@
 #include "TaskQueue/TaskQueue.h"
 #if defined(CONFIG_OGXM_HYBRID_OLED)
 #include "HybridOLED/HybridOLED.h"
+#include "HybridOLED/WirelessHotkeys.h"
 #endif
 #if defined(OGXM_PS4_LOCAL_AUTH)
 #include "USBDevice/DeviceDriver/PS4/LocalAuth.h"
@@ -120,6 +121,14 @@ static inline void slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event) {
             if (packet_in.index < MAX_GAMEPADS) {
                 packet_out.index = packet_in.index;
                 packet_out.pad_out = _gamepads[packet_in.index].get_pad_out();
+#if defined(CONFIG_OGXM_HYBRID_OLED)
+                // Temporary safety: suppress feedback until we resolve the
+                // reported stuck-rumble problem with the wireless Xbox pad.
+                // Older ESP32 Bluepad32 builds repeat nonzero rumble every
+                // feedback poll; a latched RP2040 value can run indefinitely.
+                packet_out.pad_out.rumble_l = 0;
+                packet_out.pad_out.rumble_r = 0;
+#endif
             }
             i2c_write_raw_blocking( i2c, 
                                     reinterpret_cast<const uint8_t*>(&packet_out), 
@@ -131,21 +140,22 @@ static inline void slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event) {
 }
 
 #if defined(CONFIG_OGXM_HYBRID_OLED)
-static void schedule_wireless_mode_keys() {
-    // Keep controller shortcuts working without external OLED buttons.
-    // This runs on Core0 (safe for flash writes), including in USB WEBAPP mode.
-    // The ESP32 is responsible only for wireless gamepad input in this build.
+static void poll_wireless_mode_keys() {
+    // Core0 reads the *latest* wireless pad, not the FIFO. USB's device
+    // driver may already have consumed most samples from the FIFO.
+    // Compare actual elapsed milliseconds rather than relying on task alarms.
+    static hybrid_oled::hotkeys::Hold held;
+    const Gamepad::PadIn pad = _gamepads[0].peek_latest_pad_in();
+    const uint8_t new_mode = held.update(pad.buttons, pad.dpad,
+                                        board_api::ms_since_boot());
+    if (!new_mode) return;
     UserSettings& settings=UserSettings::get_instance();
-    TaskQueue::Core0::queue_delayed_task(
-        TaskQueue::Core0::get_new_task_id(),
-        UserSettings::GP_CHECK_DELAY_MS,
-        true,
-        [&settings] {
-            if(settings.check_for_driver_change(_gamepads[0])) {
-                settings.store_driver_type(settings.get_current_driver());
-            }
-        }
-    );
+    const auto driver=static_cast<DeviceDriverType>(new_mode);
+    if(settings.is_valid_driver(driver) &&
+       driver!=settings.get_current_driver()) {
+        // Saves and reboots, where the USB host sees the new descriptor.
+        settings.store_driver_type(driver);
+    }
 }
 #endif
 
@@ -230,9 +240,7 @@ void esp32_bp32_i2c::run() {
 
     esp32_api::reset();
 
-#if defined(CONFIG_OGXM_HYBRID_OLED)
-    schedule_wireless_mode_keys();
-#endif
+
 
     DeviceDriver* device_driver = DeviceManager::get_instance().get_driver();
 
@@ -241,6 +249,7 @@ void esp32_bp32_i2c::run() {
     while (true) {
         TaskQueue::Core0::process_tasks();
 #if defined(CONFIG_OGXM_HYBRID_OLED)
+        poll_wireless_mode_keys();
         hybrid_oled::poll();
 #endif
 
