@@ -3,6 +3,7 @@
 #if (OGXM_BOARD == ESP32_BLUEPAD32_I2C)
 
 #include <cstring>
+#include <atomic>
 #include <pico/multicore.h>
 #include <pico/i2c_slave.h>
 #include <hardware/gpio.h>
@@ -20,6 +21,8 @@
 #include "TaskQueue/TaskQueue.h"
 #if defined(CONFIG_OGXM_HYBRID_OLED)
 #include "HybridOLED/HybridOLED.h"
+#endif
+#if defined(CONFIG_OGXM_HYBRID_OLED) || defined(CONFIG_OGXM_LILYGO_T3_ZERO)
 #include "HybridOLED/WirelessHotkeys.h"
 #endif
 #if defined(OGXM_PS4_LOCAL_AUTH)
@@ -61,6 +64,15 @@ constexpr uint8_t I2C_ADDR = 0x01;
 
 static Gamepad _gamepads[MAX_GAMEPADS];
 static bool _uart_bridge_mode = false;
+#if defined(CONFIG_OGXM_LILYGO_T3_ZERO)
+static_assert(I2C_SDA_PIN == 6 && I2C_SCL_PIN == 7 && ESP_RST_PIN == 8,
+              "LilyGO original prototype pinout");
+// First legacy SET_DRIVER report is a startup snapshot, not a request.
+// Accept subsequent changes (e.g. the ESP32 BLE Web App), never repeat
+// stale reports after a RP2040-owned hotkey or USB configuration reboot.
+static std::atomic<uint8_t> legacy_mode{0};
+static std::atomic<uint8_t> requested_mode{0};
+#endif
 
 static inline void slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event) {
     static size_t count = 0;
@@ -71,15 +83,22 @@ static inline void slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event) {
 
     switch (event) {
         case I2C_SLAVE_RECEIVE:
-            if (count < sizeof(PacketIn)) {
-                reinterpret_cast<uint8_t*>(&packet_in)[count] = i2c_read_byte_raw(i2c);
-                ++count;
+            {
+                const uint8_t byte = i2c_read_byte_raw(i2c);
+                if (count < sizeof(PacketIn)) reinterpret_cast<uint8_t*>(&packet_in)[count] = byte;
+                if (count <= sizeof(PacketIn)) ++count;
             }
             break;
         case I2C_SLAVE_FINISH:
             if (count == 0) {
                 break;
             }
+#if defined(CONFIG_OGXM_LILYGO_T3_ZERO)
+            if (count != sizeof(PacketIn) || packet_in.packet_len != sizeof(PacketIn)) {
+                count = 0;
+                break;
+            }
+#endif
             switch (packet_in.packet_id) {
                 case PacketID::SET_PAD:
 #if defined(CONFIG_OGXM_HYBRID_OLED)
@@ -91,7 +110,16 @@ static inline void slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event) {
                     }
                     break;
                 case PacketID::SET_DRIVER:
-#if defined(CONFIG_OGXM_HYBRID_OLED)
+#if defined(CONFIG_OGXM_LILYGO_T3_ZERO)
+                    {
+                        const uint8_t next = static_cast<uint8_t>(packet_in.device_type);
+                        if (next) {
+                            const uint8_t previous = legacy_mode.exchange(next);
+                            if (previous && previous != next) requested_mode.store(next);
+                        }
+                    }
+                    break;
+#elif defined(CONFIG_OGXM_HYBRID_OLED)
                     // Wireless OLED build: the RP2040 is the authoritative mode owner.
                     // Existing ESP32 images have two problems: WEBAPP is excluded from
                     // their allowed-mode list, and periodic SET_DRIVER packets can undo
@@ -118,6 +146,12 @@ static inline void slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event) {
             count = 0;
             break;
         case I2C_SLAVE_REQUEST:
+#if defined(CONFIG_OGXM_LILYGO_T3_ZERO)
+            // A valid zero-rumble response to the original ESP32 master.
+            // No pad mutex or stale output state accessed in this ISR.
+            packet_out.index = 0;
+            packet_out.pad_out = Gamepad::PadOut{};
+#else
             if (packet_in.index < MAX_GAMEPADS) {
                 packet_out.index = packet_in.index;
                 packet_out.pad_out = _gamepads[packet_in.index].get_pad_out();
@@ -130,6 +164,7 @@ static inline void slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event) {
                 packet_out.pad_out.rumble_r = 0;
 #endif
             }
+#endif
             i2c_write_raw_blocking( i2c, 
                                     reinterpret_cast<const uint8_t*>(&packet_out), 
                                     packet_out.packet_len);
@@ -139,16 +174,22 @@ static inline void slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event) {
     }
 }
 
-#if defined(CONFIG_OGXM_HYBRID_OLED)
+#if defined(CONFIG_OGXM_HYBRID_OLED) || defined(CONFIG_OGXM_LILYGO_T3_ZERO)
 static void poll_wireless_mode_keys() {
     // Core0 reads the *latest* wireless pad, not the FIFO. USB's device
     // driver may already have consumed most samples from the FIFO.
     // Compare actual elapsed milliseconds rather than relying on task alarms.
     static hybrid_oled::hotkeys::Hold held;
     const Gamepad::PadIn pad = _gamepads[0].peek_latest_pad_in();
+#if defined(CONFIG_OGXM_HYBRID_OLED)
     hybrid_oled::note_wireless_buttons(pad.buttons, pad.dpad);
-    const uint8_t new_mode = held.update(pad.buttons, pad.dpad,
-                                        board_api::ms_since_boot());
+#endif
+    uint8_t new_mode = held.update(pad.buttons, pad.dpad,
+                                  board_api::ms_since_boot());
+#if defined(CONFIG_OGXM_LILYGO_T3_ZERO)
+    const uint8_t legacy_request = requested_mode.exchange(0);
+    if (!new_mode) new_mode = legacy_request;
+#endif
     if (!new_mode) return;
     UserSettings& settings=UserSettings::get_instance();
     const auto driver=static_cast<DeviceDriverType>(new_mode);
@@ -249,8 +290,10 @@ void esp32_bp32_i2c::run() {
 
     while (true) {
         TaskQueue::Core0::process_tasks();
-#if defined(CONFIG_OGXM_HYBRID_OLED)
+#if defined(CONFIG_OGXM_HYBRID_OLED) || defined(CONFIG_OGXM_LILYGO_T3_ZERO)
         poll_wireless_mode_keys();
+#endif
+#if defined(CONFIG_OGXM_HYBRID_OLED)
         hybrid_oled::poll();
 #endif
 
