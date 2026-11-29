@@ -72,6 +72,22 @@ static_assert(I2C_SDA_PIN == 6 && I2C_SCL_PIN == 7 && ESP_RST_PIN == 8,
 // stale reports after a RP2040-owned hotkey or USB configuration reboot.
 static std::atomic<uint8_t> legacy_mode{0};
 static std::atomic<uint8_t> requested_mode{0};
+// Core0 publishes only fresh host feedback; the I2C interrupt reads it
+// without taking the gamepad mutex or accessing stale output state.
+static std::atomic<uint32_t> wireless_rumble{0};
+static uint32_t rumble_updated_ms=0;
+static constexpr uint32_t RUMBLE_TIMEOUT_MS=1500;
+static void service_wireless_rumble() {
+    const uint32_t now=board_api::ms_since_boot();
+    if (_gamepads[0].new_pad_out()) {
+        const auto out=_gamepads[0].get_pad_out();
+        rumble_updated_ms=now;
+        wireless_rumble.store(uint32_t(out.rumble_l) | (uint32_t(out.rumble_r)<<8), std::memory_order_release);
+    }
+    if (!tud_mounted() || tud_suspended() || uint32_t(now-rumble_updated_ms)>=RUMBLE_TIMEOUT_MS) {
+        wireless_rumble.store(0,std::memory_order_release);
+    }
+}
 #endif
 
 static inline void slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event) {
@@ -147,10 +163,14 @@ static inline void slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event) {
             break;
         case I2C_SLAVE_REQUEST:
 #if defined(CONFIG_OGXM_LILYGO_T3_ZERO)
-            // A valid zero-rumble response to the original ESP32 master.
-            // No pad mutex or stale output state accessed in this ISR.
+            // Restored feedback on the corrected GP6/7 bus. Core0 expires
+            // stale commands, while the legacy ESP32 plays 200 ms pulses.
             packet_out.index = 0;
-            packet_out.pad_out = Gamepad::PadOut{};
+            {
+                const uint32_t value=wireless_rumble.load(std::memory_order_acquire);
+                packet_out.pad_out.rumble_l=static_cast<uint8_t>(value);
+                packet_out.pad_out.rumble_r=static_cast<uint8_t>(value>>8);
+            }
 #else
             if (packet_in.index < MAX_GAMEPADS) {
                 packet_out.index = packet_in.index;
@@ -301,6 +321,9 @@ void esp32_bp32_i2c::run() {
             device_driver->process(i, _gamepads[i]);
             tud_task();
         }
+#if defined(CONFIG_OGXM_LILYGO_T3_ZERO)
+        service_wireless_rumble();
+#endif
         sleep_ms(1);
     }
 }
