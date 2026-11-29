@@ -3,6 +3,7 @@
 #include <hardware/i2c.h>
 #include <pico/stdlib.h>
 #include <cstring>
+#include <initializer_list>
 
 namespace hybrid_oled {
 namespace {
@@ -34,8 +35,8 @@ constexpr Letter LETTERS[]={
 const uint8_t* letter(char c) {
     for(const auto& glyph:LETTERS) if(glyph.ch==c) return glyph.cols;
     return LETTERS[0].cols; // Unknown symbols appear as blanks.
-
 }
+} // anonymous namespace
 
 bool OledSH1106::begin() {
     i2c_init(i2c0, 400000);
