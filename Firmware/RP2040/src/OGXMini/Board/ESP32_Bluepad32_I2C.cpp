@@ -90,6 +90,14 @@ static inline void slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event) {
                     }
                     break;
                 case PacketID::SET_DRIVER:
+#if defined(CONFIG_OGXM_HYBRID_OLED)
+                    // Wireless OLED build: the RP2040 is the authoritative mode owner.
+                    // Existing ESP32 images have two problems: WEBAPP is excluded from
+                    // their allowed-mode list, and periodic SET_DRIVER packets can undo
+                    // a successful RP2040 OLED or gamepad mode selection. Ignore the
+                    // old ESP32's mode reports, but continue accepting gamepad packets.
+                    break;
+#else
                     if (packet_in.device_type != DeviceDriverType::NONE &&
                         packet_in.device_type != current_device_type) {
                         OGXM_LOG("I2C: Driver change detected.\n");
@@ -102,6 +110,7 @@ static inline void slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event) {
                         );
                     }
                     break;
+#endif
                 default:
                     break;
             }
@@ -120,6 +129,25 @@ static inline void slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event) {
             break;
     }
 }
+
+#if defined(CONFIG_OGXM_HYBRID_OLED)
+static void schedule_wireless_mode_keys() {
+    // Keep controller shortcuts working without external OLED buttons.
+    // This runs on Core0 (safe for flash writes), including in USB WEBAPP mode.
+    // The ESP32 is responsible only for wireless gamepad input in this build.
+    UserSettings& settings=UserSettings::get_instance();
+    TaskQueue::Core0::queue_delayed_task(
+        TaskQueue::Core0::get_new_task_id(),
+        UserSettings::GP_CHECK_DELAY_MS,
+        true,
+        [&settings] {
+            if(settings.check_for_driver_change(_gamepads[0])) {
+                settings.store_driver_type(settings.get_current_driver());
+            }
+        }
+    );
+}
+#endif
 
 static void core1_task() {
     i2c_init(I2C_PORT, I2C_BAUDRATE);
@@ -201,6 +229,10 @@ void esp32_bp32_i2c::run() {
         multicore_launch_core1(core1_task);
 
     esp32_api::reset();
+
+#if defined(CONFIG_OGXM_HYBRID_OLED)
+    schedule_wireless_mode_keys();
+#endif
 
     DeviceDriver* device_driver = DeviceManager::get_instance().get_driver();
 
