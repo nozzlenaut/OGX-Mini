@@ -1,0 +1,40 @@
+name: Verify wireless OLED + PS4 hybrid
+on:
+  push:
+    branches: [feature/wireless-oled-ps4]
+  pull_request:
+    branches: [feature/ps4-local-auth]
+  workflow_dispatch:
+
+concurrency:
+  group: wireless-oled-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rp2040-hybrid:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build dependencies
+        run: |
+          git submodule update --init --recursive Firmware/external/bluepad32 Firmware/external/tinyusb Firmware/external/Pico-PIO-USB Firmware/external/libfixmath
+          sudo apt-get update
+          sudo apt-get install -y cmake gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib g++
+          git clone --depth 1 --branch 2.1.0 --recurse-submodules https://github.com/raspberrypi/pico-sdk.git pico-sdk
+          sed -i '1i#include <cstdint>' pico-sdk/tools/pioasm/pio_types.h
+          sed -i '1i#include <cstdint>' pico-sdk/tools/pioasm/output_format.h
+      - name: Test OLED mode selection and PS4 credential generator
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/test_hybrid_oled_menu.cpp -o /tmp/hybrid-oled-menu
+          /tmp/hybrid-oled-menu
+          node --test tests/test_ps4_provision.mjs
+          python3 tests/test_hybrid_modes.py
+      - name: Build wireless OLED PS4 RP2040 Zero
+        run: |
+          cmake -S Firmware/RP2040 -B build -DPICO_SDK_PATH="${{ github.workspace }}/pico-sdk" -DCMAKE_BUILD_TYPE=Release -DOGXM_BOARD=ESP32_BLUEPAD32_I2C -DOGXM_HYBRID_OLED=ON -DMAX_GAMEPADS=1
+          cmake --build build -j2
+      - name: Publish RP2040 firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: OGX-RP2040-Zero-Wireless-OLED-PS4-EXPERIMENTAL
+          path: build/*.uf2
