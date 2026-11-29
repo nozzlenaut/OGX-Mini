@@ -5,6 +5,7 @@
 #include "Gamepad/MotionImu.h"
 #include "USBDevice/DeviceDriver/PS4/PS4.h"
 #include "Descriptors/PS4Usb.h"
+#include "USBDevice/DeviceDriver/PS4/PS4UsbReports.h"
 #if defined(OGXM_PS4_LOCAL_AUTH)
 #include "USBDevice/DeviceDriver/PS4/LocalAuth.h"
 #endif
@@ -96,6 +97,8 @@ void PS4Device::initialize()
 	std::memset(report_in_.data(), 0, report_in_.size());
 	report_in_[0] = kReportIdIn;
 	report_in_[1] = report_in_[2] = report_in_[3] = report_in_[4] = PS4::JOYSTICK_MID;
+	report_in_[5] = PS4::Buttons0::DPAD_CENTER;
+	ps4_usb_reports::neutral_status(report_in_);
 	report_out_.report_id = 0x05;
 }
 
@@ -105,12 +108,14 @@ void PS4Device::process(const uint8_t idx, Gamepad& gamepad)
 #if defined(OGXM_PS4_LOCAL_AUTH)
 	PS4LocalAuth::service();
 #endif
+	// Consume exactly one input sample per iteration; the wake path must not
+	// swallow the PS button before the actual gamepad report is assembled.
+	const Gamepad::PadIn gp_in = gamepad.get_pad_in();
 	{
 		static bool start_wake_sent = false;
 		static bool start_held = false;
 		static absolute_time_t start_hold_begin = { 0 };
-		Gamepad::PadIn gp_wake = gamepad.get_pad_in();
-		bool start_pressed = (gp_wake.buttons & Gamepad::BUTTON_START) != 0;
+		bool start_pressed = (gp_in.buttons & Gamepad::BUTTON_START) != 0;
 		if (start_pressed) {
 			if (!start_held) {
 				start_held = true;
@@ -126,14 +131,14 @@ void PS4Device::process(const uint8_t idx, Gamepad& gamepad)
 			start_held = false;
 			start_wake_sent = false;
 		}
-		if (tud_suspended() && (gp_wake.buttons & Gamepad::BUTTON_SYS)) {
+		if (tud_suspended() && (gp_in.buttons & Gamepad::BUTTON_SYS)) {
 			tud_remote_wakeup();
 		}
 	}
 
-	Gamepad::PadIn gp_in = gamepad.get_pad_in();
 	std::memset(report_in_.data(), 0, report_in_.size());
 	report_in_[0] = kReportIdIn;
+	ps4_usb_reports::neutral_status(report_in_);
 
 	constexpr int16_t DEADZONE = 512;
 	report_in_[1] = joystick_to_u8(gp_in.joystick_lx, DEADZONE);
@@ -210,7 +215,6 @@ void PS4Device::process(const uint8_t idx, Gamepad& gamepad)
 	}
 	if (sys_button_latch_frames_ > 0) {
 		b2 |= PS4::Buttons2::PS;
-		sys_button_latch_frames_--;
 	}
 	if (gp_in.buttons & Gamepad::BUTTON_MISC) {
 		b2 |= PS4::Buttons2::TP;
@@ -232,14 +236,19 @@ void PS4Device::process(const uint8_t idx, Gamepad& gamepad)
 	report_in_[8] = gp_in.trigger_l;
 	report_in_[9] = gp_in.trigger_r;
 
-	frame_seq_++;
+	// DS4 timestamp increments at roughly 187.5 kHz, wrapping at 16 bits.
+	frame_seq_ = static_cast<uint16_t>((time_us_64() * 3u) / 16u);
 	std::memcpy(&report_in_[10], &frame_seq_, sizeof(frame_seq_));
 	report_in_[12] = 0;
 
 	apply_pad_imu_to_ps4_report(report_in_, gp_in);
 
 	if (tud_hid_ready()) {
-		tud_hid_report(0, report_in_.data(), static_cast<uint16_t>(report_in_.size()));
+		// Send the report ID once, followed by exactly 63 payload bytes.
+		if (tud_hid_report(kReportIdIn, report_in_.data()+1,
+		                   static_cast<uint16_t>(report_in_.size()-1))) {
+			if (sys_button_latch_frames_ > 0) --sys_button_latch_frames_;
+		}
 	}
 
 	if (new_report_out_) {
@@ -255,26 +264,18 @@ uint16_t PS4Device::get_report_cb(uint8_t itf, uint8_t report_id, hid_report_typ
 {
 	(void)itf;
 	if (report_type == HID_REPORT_TYPE_INPUT) {
-		if (report_id == 0 || report_id == kReportIdIn) {
-			const uint16_t n = static_cast<uint16_t>(std::min<size_t>(reqlen, report_in_.size()));
-			std::memcpy(buffer, report_in_.data(), n);
-			return n;
-		}
+		return ps4_usb_reports::input_payload(report_in_,report_id,buffer,reqlen);
 	} else if (report_type == HID_REPORT_TYPE_FEATURE) {
 #if defined(OGXM_PS4_LOCAL_AUTH)
-		if (PS4LocalAuth::available()) {
-			if (report_id >= 0xf1 && report_id <= 0xf3)
-				return PS4LocalAuth::get(report_id, buffer, reqlen);
-			if (report_id == 0x03) {
-				// Controller-definition feature report, as documented in Joypad OS / GP2040-CE.
-				constexpr uint8_t definition[47] = {0x21,0x27,0x04,0xcf,0x00,0x2c,0x56,0x08,0x00,0x3d,0x00,0xe8,0x03,0x04,0x00,0xff,0x7f,0x0d,0x0d};
-				uint16_t n=static_cast<uint16_t>(std::min<size_t>(reqlen,sizeof(definition)));
-				std::memcpy(buffer, definition, n); return n;
-			}
-		} else if (report_id == 0xf2 && reqlen >= 2) {
+		if (PS4LocalAuth::available() && report_id >= 0xf1 && report_id <= 0xf3)
+			return PS4LocalAuth::get(report_id, buffer, reqlen);
+		if (report_id == 0xf2 && reqlen >= 2) {
 			std::memset(buffer,0,reqlen); buffer[1]=0x10; return reqlen;
 		}
 #endif
+		const uint16_t known=ps4_usb_reports::feature(report_id,buffer,reqlen);
+		if(known) return known;
+		// For remaining declared feature reports preserve the prior zero response.
 		std::memset(buffer, 0, reqlen);
 		return reqlen;
 	}
@@ -302,9 +303,14 @@ void PS4Device::set_report_cb(uint8_t itf, uint8_t report_id, hid_report_type_t 
 		len = static_cast<uint16_t>(len - 1u);
 		buf = &buffer[1];
 	}
-	if (rid == 0x05 && len >= sizeof(PS4::OutReport)) {
-		std::memcpy(&report_out_, buf, sizeof(PS4::OutReport));
-		new_report_out_ = true;
+	if (rid == 0x05 && len == sizeof(PS4::OutReport) && buf[0] == 0x05) {
+		++buf; --len;
+	}
+	if (rid == 0x05 && len >= sizeof(PS4::OutReport)-1) {
+		// HID OUT callbacks pass the ID separately; rebuild the full report.
+		report_out_.report_id = rid;
+		std::memcpy(reinterpret_cast<uint8_t*>(&report_out_)+1, buf, sizeof(PS4::OutReport)-1);
+		new_report_out_ = report_out_.set_rumble;
 	}
 }
 
