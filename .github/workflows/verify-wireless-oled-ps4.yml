@@ -27,6 +27,8 @@ jobs:
         run: |
           g++ -std=c++20 -Wall -Wextra -Werror tests/test_hybrid_oled_menu.cpp -o /tmp/hybrid-oled-menu
           /tmp/hybrid-oled-menu
+          g++ -std=c++20 -Wall -Wextra -Werror tests/test_hybrid_wireless_hotkeys.cpp -o /tmp/wireless-hotkeys
+          /tmp/wireless-hotkeys
           node --test tests/test_ps4_provision.mjs
           python3 tests/test_hybrid_modes.py
       - name: Build wireless OLED PS4 RP2040 Zero
