@@ -449,6 +449,21 @@ if(EN_UART_BRIDGE)
     )
 endif()
 
+# Optional OLED for the original RP2040 Zero + ESP32 wireless hybrid.
+# The display uses I2C0 GP28/29; ESP32 remains on I2C1 GP18/19.
+option(OGXM_HYBRID_OLED "Enable 1.3 inch SH1106 OLED and two-button wireless menu" OFF)
+if(OGXM_HYBRID_OLED)
+    if(NOT OGXM_BOARD STREQUAL "ESP32_BLUEPAD32_I2C")
+        message(FATAL_ERROR "OGXM_HYBRID_OLED only supports the ESP32_BLUEPAD32_I2C RP2040 Zero hybrid")
+    endif()
+    add_compile_definitions(CONFIG_OGXM_HYBRID_OLED=1)
+    list(APPEND SOURCES_BOARD
+        ${SRC}/HybridOLED/OledSH1106.cpp
+        ${SRC}/HybridOLED/HybridOLED.cpp
+    )
+    # hardware_i2c is already in LIBS_BOARD for the existing ESP32 hybrid.
+endif()
+
 string(TIMESTAMP CURRENT_DATETIME "%Y-%m-%d %H:%M:%S")
 add_compile_definitions(BUILD_DATETIME="${CURRENT_DATETIME}")
 add_compile_definitions(FIRMWARE_NAME="${FW_NAME}")
