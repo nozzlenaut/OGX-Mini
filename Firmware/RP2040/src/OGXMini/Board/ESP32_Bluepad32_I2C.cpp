@@ -18,6 +18,9 @@
 #include "Gamepad/Gamepad.h"
 #include "Gamepad/I2CWirePad.h"
 #include "TaskQueue/TaskQueue.h"
+#if defined(CONFIG_OGXM_HYBRID_OLED)
+#include "HybridOLED/HybridOLED.h"
+#endif
 #if defined(OGXM_PS4_LOCAL_AUTH)
 #include "USBDevice/DeviceDriver/PS4/LocalAuth.h"
 // Separate SRAM stack for RSA; scratch X is only 4 KiB on RP2040.
@@ -78,6 +81,10 @@ static inline void slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event) {
             }
             switch (packet_in.packet_id) {
                 case PacketID::SET_PAD:
+#if defined(CONFIG_OGXM_HYBRID_OLED)
+                    if (count == sizeof(PacketIn) && packet_in.packet_len == sizeof(PacketIn))
+                        hybrid_oled::note_esp_packet();
+#endif
                     if (packet_in.index < MAX_GAMEPADS) {
                         _gamepads[packet_in.index].set_pad_in(i2c_pad_from_wire(packet_in.pad_in));
                     }
@@ -174,6 +181,9 @@ void esp32_bp32_i2c::initialize() {
             DeviceDriverType::UART_BRIDGE : user_settings.get_current_driver();
 
     DeviceManager::get_instance().initialize_driver(driver_type, _gamepads);
+#if defined(CONFIG_OGXM_HYBRID_OLED)
+    if (!_uart_bridge_mode) hybrid_oled::initialize(driver_type);
+#endif
 }
 
 void esp32_bp32_i2c::run() {
@@ -198,6 +208,9 @@ void esp32_bp32_i2c::run() {
 
     while (true) {
         TaskQueue::Core0::process_tasks();
+#if defined(CONFIG_OGXM_HYBRID_OLED)
+        hybrid_oled::poll();
+#endif
 
         for (uint8_t i = 0; i < MAX_GAMEPADS; ++i) {
             device_driver->process(i, _gamepads[i]);
