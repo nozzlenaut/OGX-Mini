@@ -78,3 +78,13 @@ are recognized by the actual console.
 The OLED menu and genuine PS4 console authentication are **not hardware
 verified**. Test modes before relying on them, and confirm the adapter
 does not time out after more than 8 minutes on a PS4.
+
+## Buttonless troubleshooting
+
+The OLED now shows live input indicators in the third line: `S:1` for
+Start/Menu, `L:1` for LB, `R:1` for RB, and `D:04` for Left on the d-pad.
+If these never change while pressing controller buttons, the wireless I2C
+input path or button mapping needs debugging before mode changes can work.
+Rumble is **temporarily silenced** in this experimental RP2040 hybrid build
+to prevent an old ESP32 firmware from repeatedly playing a latched rumble
+command. This does not disable wireless input or pairing.
