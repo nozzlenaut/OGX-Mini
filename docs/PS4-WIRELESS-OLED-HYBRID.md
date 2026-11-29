@@ -55,6 +55,26 @@ Flashing normal RP2040 firmware should leave the existing dedicated key
 sector untouched, but keep a backup of your original tested working UF2.
 Use your existing ESP32 firmware; this branch does not modify it.
 
+## No OLED buttons? Controller shortcuts work
+
+The RP2040 now independently detects the *wireless gamepad* mode combos on
+Core0 even if you have no external OLED menu buttons. It also ignores the
+ESP32's periodic `SET_DRIVER` reports, since older ESP32 Bluetooth builds
+may not know Web App or PS4 modes and would immediately switch the RP2040
+back. **Do not reflash the ESP32.** The wireless controller connection and
+rumble packet path are unchanged.
+
+- **Web App:** Start + LB + RB for at least 3 seconds, then open
+  https://megacadedev.github.io/OGX-Mini-2026-WebApp/
+  on a PC and select USB connection.
+- **PS4:** Start + LB + D-pad Left, at least 3 seconds.
+- **Original Xbox:** Start + D-pad Right, at least 3 seconds, to leave Web App.
+
+Web App is a **USB mode** (Windows should detect a different USB interface).
+The public web app does not necessarily include all custom PS4 output modes,
+so use controller shortcuts to choose PS4. Tests cannot prove the PS4 keys
+are recognized by the actual console.
+
 The OLED menu and genuine PS4 console authentication are **not hardware
 verified**. Test modes before relying on them, and confirm the adapter
 does not time out after more than 8 minutes on a PS4.
