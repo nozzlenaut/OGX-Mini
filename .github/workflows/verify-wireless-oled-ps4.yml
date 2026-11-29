@@ -31,12 +31,12 @@ jobs:
           /tmp/wireless-hotkeys
           node --test tests/test_ps4_provision.mjs
           python3 tests/test_hybrid_modes.py
-      - name: Build wireless OLED PS4 RP2040 Zero
+      - name: Build LilyGO T3 PS4 RP2040 Zero (GP6/7)
         run: |
-          cmake -S Firmware/RP2040 -B build -DPICO_SDK_PATH="${{ github.workspace }}/pico-sdk" -DCMAKE_BUILD_TYPE=Release -DOGXM_BOARD=ESP32_BLUEPAD32_I2C -DOGXM_HYBRID_OLED=ON -DMAX_GAMEPADS=1
+          cmake -S Firmware/RP2040 -B build -DPICO_SDK_PATH="${{ github.workspace }}/pico-sdk" -DCMAKE_BUILD_TYPE=Release -DOGXM_BOARD=ESP32_BLUEPAD32_I2C -DOGXM_LILYGO_T3_ZERO=ON -DOGXM_HYBRID_OLED=OFF -DMAX_GAMEPADS=1
           cmake --build build -j2
       - name: Publish RP2040 firmware
         uses: actions/upload-artifact@v4
         with:
-          name: OGX-RP2040-Zero-Wireless-OLED-PS4-EXPERIMENTAL
+          name: OGX-LilyGO-T3-Zero-GP6-GP7-PS4-EXPERIMENTAL
           path: build/*.uf2
