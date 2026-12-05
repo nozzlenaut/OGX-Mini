@@ -1,0 +1,33 @@
+name: Verify experimental ESP32 Wii U Pro
+on:
+  push:
+    branches: [experiment/wiiu-pro-bluetooth]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [pro, classic]
+    container: espressif/idf:v5.5.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test isolated profile
+        shell: bash
+        run: |
+          . /opt/esp/idf/export.sh
+          python3 Firmware/ESP32_WiiU/build.py --profile ${{ matrix.profile }} --workdir /tmp/ogx-wiiu-${{ matrix.profile }}
+          cd /tmp/ogx-wiiu-${{ matrix.profile }}
+          idf.py merge-bin -o /tmp/ogx-wiiu-${{ matrix.profile }}.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OGX-ESP32-WiiU-${{ matrix.profile }}-EXPERIMENTAL
+          path: |
+            /tmp/ogx-wiiu-${{ matrix.profile }}.bin
+            /tmp/ogx-wiiu-${{ matrix.profile }}/build/flash_args
+          if-no-files-found: error
