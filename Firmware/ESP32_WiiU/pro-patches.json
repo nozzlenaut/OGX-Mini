@@ -1,0 +1,147 @@
+[
+  {
+    "path": "external/wiimote-anything/include/wiimote_ids.h",
+    "old": "    WIIMOTE_EXT_MOTION_PLUS_NUNCHUK\n",
+    "replacement": "    WIIMOTE_EXT_MOTION_PLUS_NUNCHUK,\n    WIIMOTE_EXT_WIIU_PRO\n"
+  },
+  {
+    "path": "external/wiimote-anything/include/wiimote_ids.h",
+    "old": "    WIIMOTE_BUTTON_CLASSIC_RIGHT,\n    WIIMOTE_BUTTON_COUNT",
+    "replacement": "    WIIMOTE_BUTTON_CLASSIC_RIGHT,\n    WIIMOTE_BUTTON_PRO_L3,\n    WIIMOTE_BUTTON_PRO_R3,\n    WIIMOTE_BUTTON_COUNT"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote_ext.h",
+    "old": "uint8_t classic_lx;",
+    "replacement": "uint16_t classic_lx;"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote_ext.h",
+    "old": "uint8_t classic_ly;",
+    "replacement": "uint16_t classic_ly;"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote_ext.h",
+    "old": "uint8_t classic_rx;",
+    "replacement": "uint16_t classic_rx;"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote_ext.h",
+    "old": "uint8_t classic_ry;",
+    "replacement": "uint16_t classic_ry;"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote_ext.c",
+    "old": "    if (classic_plugged(ext)) {\n        ext->a4_visible = true;",
+    "replacement": "    if (ext->type == WIIMOTE_EXT_WIIU_PRO) {\n        static const uint8_t id[6] = {0, 0, 0xa4, 0x20, 0x01, 0x20};\n        ext->a4_visible = true;\n        memcpy(ext->a4 + 0xfa, id, sizeof(id));\n        return;\n    }\n    if (classic_plugged(ext)) {\n        ext->a4_visible = true;"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote_ext.c",
+    "old": "    ext->classic_ry = 16;",
+    "replacement": "    ext->classic_ry = 16;\n    if (type == WIIMOTE_EXT_WIIU_PRO) {\n        ext->classic_lx = ext->classic_ly = ext->classic_rx = ext->classic_ry = 0x800;\n    }"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote_ext.c",
+    "old": "static void refresh_plaintext(wiimote_ext_t *ext)\n{\n    uint8_t frame[6];",
+    "replacement": "static void pack_wiiu_pro(const wiimote_ext_t *ext, uint8_t out[11])\n{\n    const uint16_t axes[] = {ext->classic_lx, ext->classic_rx, ext->classic_ly, ext->classic_ry};\n    for (unsigned i = 0; i < 4; ++i) {\n        out[2*i] = (uint8_t)axes[i];\n        out[2*i+1] = (uint8_t)((axes[i] >> 8) & 0x0f);\n    }\n    out[8] = out[9] = 0xff;\n    out[10] = 0xcf; /* full virtual battery, wireless, not charging */\n    const wiimote_button_t byte8[] = {\n        WIIMOTE_BUTTON_CLASSIC_R, WIIMOTE_BUTTON_CLASSIC_R, WIIMOTE_BUTTON_CLASSIC_PLUS,\n        WIIMOTE_BUTTON_CLASSIC_HOME, WIIMOTE_BUTTON_CLASSIC_MINUS, WIIMOTE_BUTTON_CLASSIC_L,\n        WIIMOTE_BUTTON_CLASSIC_DOWN, WIIMOTE_BUTTON_CLASSIC_RIGHT\n    };\n    const wiimote_button_t byte9[] = {\n        WIIMOTE_BUTTON_CLASSIC_UP, WIIMOTE_BUTTON_CLASSIC_LEFT, WIIMOTE_BUTTON_CLASSIC_ZR,\n        WIIMOTE_BUTTON_CLASSIC_X, WIIMOTE_BUTTON_CLASSIC_A, WIIMOTE_BUTTON_CLASSIC_Y,\n        WIIMOTE_BUTTON_CLASSIC_B, WIIMOTE_BUTTON_CLASSIC_ZL\n    };\n    for (unsigned bit = 1; bit < 8; ++bit)\n        if (classic_down(ext, byte8[bit])) out[8] &= (uint8_t)~(1u << bit);\n    for (unsigned bit = 0; bit < 8; ++bit)\n        if (classic_down(ext, byte9[bit])) out[9] &= (uint8_t)~(1u << bit);\n    if (classic_down(ext, WIIMOTE_BUTTON_PRO_L3)) out[10] &= (uint8_t)~2u;\n    if (classic_down(ext, WIIMOTE_BUTTON_PRO_R3)) out[10] &= (uint8_t)~1u;\n}\n\nstatic void refresh_plaintext(wiimote_ext_t *ext)\n{\n    if (ext->type == WIIMOTE_EXT_WIIU_PRO) {\n        uint8_t pro[11];\n        pack_wiiu_pro(ext, pro);\n        memcpy(ext->a4 + 8, pro, sizeof(pro));\n        return;\n    }\n    uint8_t frame[6];"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote_ext.c",
+    "old": "    refresh_plaintext(ext);\n    refresh_crypto(ext);\n    for (i = 0; i < len; i++) {",
+    "replacement": "    refresh_plaintext(ext);\n    refresh_crypto(ext);\n    uint8_t pro[11];\n    bool is_pro = ext->type == WIIMOTE_EXT_WIIU_PRO;\n    if (is_pro) pack_wiiu_pro(ext, pro);\n    for (i = 0; i < len; i++) {"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote_ext.c",
+    "old": "        uint8_t b = ext->a4[at];",
+    "replacement": "        uint8_t b = is_pro ? (i < sizeof(pro) ? pro[i] : 0) : ext->a4[at];"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote_proto.c",
+    "old": "button <= WIIMOTE_BUTTON_CLASSIC_RIGHT;",
+    "replacement": "button <= WIIMOTE_BUTTON_PRO_R3;"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote_proto.c",
+    "old": "    bb[1] = 0;\n    if (core_down",
+    "replacement": "    bb[1] = 0;\n    if (proto->ext.type == WIIMOTE_EXT_WIIU_PRO) return;\n    if (core_down"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote_proto.c",
+    "old": "    uint8_t clamped;\n    bool changed = false;\n    switch (axis)",
+    "replacement": "    uint16_t clamped;\n    bool changed = false;\n    const bool pro = proto->ext.type == WIIMOTE_EXT_WIIU_PRO;\n    const uint16_t pro_axis = (uint16_t)(value < 0 ? 0 : value > 4095 ? 4095 : value);\n    switch (axis)"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote_proto.c",
+    "old": "clamped = clamp_u8(value, 0, 63);\n        changed = (proto->ext.classic_lx",
+    "replacement": "clamped = pro ? pro_axis : clamp_u8(value, 0, 63);\n        changed = (proto->ext.classic_lx"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote_proto.c",
+    "old": "clamped = clamp_u8(value, 0, 63);\n        changed = (proto->ext.classic_ly",
+    "replacement": "clamped = pro ? pro_axis : clamp_u8(value, 0, 63);\n        changed = (proto->ext.classic_ly"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote_proto.c",
+    "old": "clamped = clamp_u8(value, 0, 31);\n        changed = (proto->ext.classic_rx",
+    "replacement": "clamped = pro ? pro_axis : clamp_u8(value, 0, 31);\n        changed = (proto->ext.classic_rx"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote_proto.c",
+    "old": "clamped = clamp_u8(value, 0, 31);\n        changed = (proto->ext.classic_ry",
+    "replacement": "clamped = pro ? pro_axis : clamp_u8(value, 0, 31);\n        changed = (proto->ext.classic_ry"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote_proto.c",
+    "old": "    uint8_t lx = proto->ext.classic_lx, ly = proto->ext.classic_ly;\n    uint8_t rx = proto->ext.classic_rx, ry = proto->ext.classic_ry;",
+    "replacement": "    uint16_t lx = proto->ext.classic_lx, ly = proto->ext.classic_ly;\n    uint16_t rx = proto->ext.classic_rx, ry = proto->ext.classic_ry;\n    bool was_pro = proto->ext.type == WIIMOTE_EXT_WIIU_PRO;"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote_proto.c",
+    "old": "    proto->ext.classic_lx = lx;\n    proto->ext.classic_ly = ly;\n    proto->ext.classic_rx = rx;\n    proto->ext.classic_ry = ry;",
+    "replacement": "    if (was_pro == (extension == WIIMOTE_EXT_WIIU_PRO)) {\n        proto->ext.classic_lx = lx;\n        proto->ext.classic_ly = ly;\n        proto->ext.classic_rx = rx;\n        proto->ext.classic_ry = ry;\n    }"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote.c",
+    "old": "raw = stick_from_unit(value, 0, 63, 32);",
+    "replacement": "raw = s_proto->ext.type == WIIMOTE_EXT_WIIU_PRO ? stick_from_unit(value, 0x400, 0xc00, 0x800) : stick_from_unit(value, 0, 63, 32);"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote.c",
+    "old": "raw = stick_from_unit(value, 0, 31, 16);",
+    "replacement": "raw = s_proto->ext.type == WIIMOTE_EXT_WIIU_PRO ? stick_from_unit(value, 0x400, 0xc00, 0x800) : stick_from_unit(value, 0, 31, 16);"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote_bt_btstack.inc",
+    "old": "static const char k_local_name[] = \"Nintendo RVL-CNT-01\";",
+    "replacement": "static const char k_local_name[] = \"Nintendo RVL-CNT-01-UC\";"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote_bt_btstack.inc",
+    "old": "#define WM_COD 0x002504u",
+    "replacement": "#define WM_COD 0x000508u"
+  },
+  {
+    "path": "external/wiimote-anything/src/wiimote_bt_btstack.inc",
+    "old": "DEVICE_ID_VENDOR_ID_SOURCE_USB, 0x057e, 0x0306,",
+    "replacement": "DEVICE_ID_VENDOR_ID_SOURCE_USB, 0x057e, 0x0330,"
+  },
+  {
+    "path": "main/main.c",
+    "old": ".extension = WIIMOTE_EXT_CLASSIC,",
+    "replacement": ".extension = WIIMOTE_EXT_WIIU_PRO,"
+  },
+  {
+    "path": "main/main.c",
+    "old": "#define ADAPTER_MIRROR_CORE_BUTTONS 1",
+    "replacement": "#define ADAPTER_MIRROR_CORE_BUTTONS 0"
+  },
+  {
+    "path": "main/main.c",
+    "old": "#define TRIGGER_DIGITAL_THRESHOLD 0.85f",
+    "replacement": "#define TRIGGER_DIGITAL_THRESHOLD 0.50f"
+  },
+  {
+    "path": "main/main.c",
+    "old": "wiimote_set_button(WIIMOTE_BUTTON_CLASSIC_ZL, (gp->buttons & BUTTON_SHOULDER_L) != 0);\n    wiimote_set_button(WIIMOTE_BUTTON_CLASSIC_ZR, (gp->buttons & BUTTON_SHOULDER_R) != 0);\n    wiimote_set_button(WIIMOTE_BUTTON_CLASSIC_L, lt >= TRIGGER_DIGITAL_THRESHOLD);\n    wiimote_set_button(WIIMOTE_BUTTON_CLASSIC_R, rt >= TRIGGER_DIGITAL_THRESHOLD);",
+    "replacement": "wiimote_set_button(WIIMOTE_BUTTON_CLASSIC_L, (gp->buttons & BUTTON_SHOULDER_L) != 0);\n    wiimote_set_button(WIIMOTE_BUTTON_CLASSIC_R, (gp->buttons & BUTTON_SHOULDER_R) != 0);\n    wiimote_set_button(WIIMOTE_BUTTON_CLASSIC_ZL, lt >= TRIGGER_DIGITAL_THRESHOLD);\n    wiimote_set_button(WIIMOTE_BUTTON_CLASSIC_ZR, rt >= TRIGGER_DIGITAL_THRESHOLD);\n    wiimote_set_button(WIIMOTE_BUTTON_PRO_L3, (gp->buttons & BUTTON_THUMB_L) != 0);\n    wiimote_set_button(WIIMOTE_BUTTON_PRO_R3, (gp->buttons & BUTTON_THUMB_R) != 0);"
+  }
+]
