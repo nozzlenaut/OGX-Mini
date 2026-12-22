@@ -1,7 +1,7 @@
 name: Verify wireless OLED + PS4 hybrid
 on:
   push:
-    branches: [feature/wireless-oled-ps4]
+    branches: [feature/wireless-oled-ps4, feature/lilygo-mode-display]
   pull_request:
     branches: [feature/ps4-local-auth]
   workflow_dispatch:
@@ -29,6 +29,8 @@ jobs:
           /tmp/hybrid-oled-menu
           g++ -std=c++20 -Wall -Wextra -Werror tests/test_hybrid_wireless_hotkeys.cpp -o /tmp/wireless-hotkeys
           /tmp/wireless-hotkeys
+          g++ -std=c++17 -Wall -Wextra -Werror tests/test_lilygo_mode_display.cpp -o /tmp/lilygo-mode-display
+          /tmp/lilygo-mode-display
           g++ -std=c++20 -DOGXM_PS4_LOCAL_AUTH=1 -Wall -Wextra -Werror tests/test_ps4_usb_reports.cpp -o /tmp/ps4-usb-reports
           /tmp/ps4-usb-reports
           g++ -std=c++20 -DOGXM_PS4_LOCAL_AUTH=1 -DCONFIG_OGXM_LILYGO_T3_ZERO=1 -Wall -Wextra -Werror tests/test_ps4_usb_reports.cpp -o /tmp/ps4-wired-profile
@@ -42,5 +44,55 @@ jobs:
       - name: Publish RP2040 firmware
         uses: actions/upload-artifact@v4
         with:
-          name: OGX-LilyGO-T3-Zero-GP6-GP7-PS4-EXPERIMENTAL
+          name: OGX-LilyGO-T3-RP2040-Mode-Display
           path: build/*.uf2
+          if-no-files-found: error
+
+  lilygo-esp32:
+    name: LilyGO T3 ESP32 OLED firmware
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Initialize ESP32 dependencies
+        run: git submodule update --init --recursive Firmware/external/bluepad32_esp32 Firmware/external/libfixmath
+      - name: Install ESP-IDF 5.1.5
+        uses: espressif/install-esp-idf-action@v1
+        with:
+          version: "v5.1.5"
+      - name: Build LilyGO dual-mode Bluetooth firmware
+        run: |
+          cd Firmware/ESP32
+          # The checked-in sdkconfig has old BLE-only settings; build fresh
+          # from the existing Bluepad32 dual-mode defaults and board overlay.
+          rm -f sdkconfig
+          idf.py -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.lilygo" build
+          grep -qx 'CONFIG_LILYGO_T3_OLED=y' sdkconfig
+          grep -qx 'CONFIG_I2C_BAUDRATE=400000' sdkconfig
+          grep -qx 'CONFIG_LED_PIN_1=25' sdkconfig
+          grep -qx 'CONFIG_BTDM_CTRL_MODE_BTDM=y' sdkconfig
+          grep -qx 'CONFIG_BLUEPAD32_MAX_DEVICES=1' sdkconfig
+      - name: Package ESP32 app and flash metadata
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, shutil
+          build = pathlib.Path("Firmware/ESP32/build")
+          args = json.loads((build / "flasher_args.json").read_text())
+          app = args["app"]
+          out = pathlib.Path("lilygo-esp32")
+          out.mkdir()
+          shutil.copyfile(build / app["file"], out / "OGX-LilyGO-T3-Mode-Display-app.bin")
+          shutil.copyfile(build / "flasher_args.json", out / "flasher_args.json")
+          shutil.copyfile(build / "partition_table/partition-table.bin", out / "partition-table-reference.bin")
+          (out / "FLASH-ESP32.txt").write_text(
+              "Application-only update. Verify the existing partition table, back up flash, "
+              "and disconnect the other board's power before programming. Do not erase flash.\n"
+              f"App offset: {app['offset']}\n"
+              f"esptool.py --chip esp32 --port COMx write_flash {app['offset']} "
+              "OGX-LilyGO-T3-Mode-Display-app.bin\n"
+              "The partition table is a reference for comparison; do not flash it blindly.\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OGX-LilyGO-T3-ESP32-Mode-Display
+          path: lilygo-esp32/
+          if-no-files-found: error

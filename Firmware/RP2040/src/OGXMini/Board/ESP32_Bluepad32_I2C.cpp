@@ -65,6 +65,9 @@ constexpr uint8_t I2C_ADDR = 0x01;
 static Gamepad _gamepads[MAX_GAMEPADS];
 static bool _uart_bridge_mode = false;
 #if defined(CONFIG_OGXM_LILYGO_T3_ZERO)
+#include "../../../../Common/LilyGoModeStatus.h"
+// Set once at boot after the USB device driver has actually been initialized.
+static std::atomic<uint8_t> active_output_mode{0};
 static_assert(I2C_SDA_PIN == 6 && I2C_SCL_PIN == 7 && ESP_RST_PIN == 8,
               "LilyGO original prototype pinout");
 // First legacy SET_DRIVER report is a startup snapshot, not a request.
@@ -166,6 +169,8 @@ static inline void slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event) {
             // Restored feedback on the corrected GP6/7 bus. Core0 expires
             // stale commands, while the legacy ESP32 plays 200 ms pulses.
             packet_out.index = 0;
+            // Keep the legacy rumble bytes and packet length intact.
+            lilygo_status::encode(packet_out.reserved, active_output_mode.load(std::memory_order_acquire));
             {
                 const uint32_t value=wireless_rumble.load(std::memory_order_acquire);
                 packet_out.pad_out.rumble_l=static_cast<uint8_t>(value);
@@ -281,6 +286,9 @@ void esp32_bp32_i2c::initialize() {
             DeviceDriverType::UART_BRIDGE : user_settings.get_current_driver();
 
     DeviceManager::get_instance().initialize_driver(driver_type, _gamepads);
+#if defined(CONFIG_OGXM_LILYGO_T3_ZERO)
+    active_output_mode.store(static_cast<uint8_t>(driver_type), std::memory_order_release);
+#endif
 #if defined(CONFIG_OGXM_HYBRID_OLED)
     if (!_uart_bridge_mode) hybrid_oled::initialize(driver_type);
 #endif

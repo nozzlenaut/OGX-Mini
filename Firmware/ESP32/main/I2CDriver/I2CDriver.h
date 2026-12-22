@@ -64,6 +64,10 @@ public:
 
     void write_packet(uint8_t address, const PacketIn& data_in);
     void read_packet(uint8_t address, std::function<void(const PacketOut&)> callback);
+#if defined(CONFIG_LILYGO_T3_OLED)
+    // Independent of controller pairing/rumble support. Runs on the I2C worker.
+    void poll_lilygo_status(bool controller_connected);
+#endif
 
 private:
     using TaskQueue = RingBuffer<std::function<void()>, CONFIG_I2C_RING_BUFFER_SIZE>;

@@ -28,6 +28,11 @@ menu "OGXMini Options"
         bool "Enable multiple slave devices"
         default n
 
+    config LILYGO_T3_OLED
+        bool "LilyGO T3 v1.6.1 OLED with RP2040 mode feedback"
+        depends on !MULTI_SLAVE_MODE
+        default n
+
     config ENABLE_LED_1
         bool "Enable LED 1"
         default y

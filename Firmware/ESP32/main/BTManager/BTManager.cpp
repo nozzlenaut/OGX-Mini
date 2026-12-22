@@ -40,6 +40,10 @@ void BTManager::run_task()
         1 
     );
 
+#if defined(CONFIG_LILYGO_T3_OLED)
+    // Initialize the OLED with verified RP2040 mode, even before pairing.
+    i2c_driver_.poll_lilygo_status(false);
+#endif
     btstack_init();
 
     uni_platform_set_custom(get_bp32_driver());
@@ -101,6 +105,11 @@ void BTManager::check_led_cb(btstack_timer_source *ts)
         }
     }
 
+#if defined(CONFIG_LILYGO_T3_OLED)
+    // The LED timer runs every 500 ms even for controllers without rumble
+    // and when no controller is connected. No new task or bus is needed.
+    get_instance().i2c_driver_.poll_lilygo_status(get_instance().any_connected());
+#endif
     btstack_run_loop_set_timer(ts, LED_TIME_MS);
     btstack_run_loop_add_timer(ts);
 }
