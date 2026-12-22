@@ -71,6 +71,8 @@ jobs:
           grep -qx 'CONFIG_LED_PIN_1=25' sdkconfig
           grep -qx 'CONFIG_BTDM_CTRL_MODE_BTDM=y' sdkconfig
           grep -qx 'CONFIG_BLUEPAD32_MAX_DEVICES=1' sdkconfig
+          grep -qx 'CONFIG_FREERTOS_HZ=1000' sdkconfig
+          grep -qx 'CONFIG_PARTITION_TABLE_SINGLE_APP=y' sdkconfig
       - name: Package ESP32 app and flash metadata
         run: |
           python3 - <<'PY'
